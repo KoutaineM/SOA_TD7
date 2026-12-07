@@ -1,0 +1,31 @@
+server:
+  port: 8080
+spring:
+  cloud:
+    gateway:
+      routes:
+        - id: customer-service
+          uri: lb://customer-service
+          predicates:
+            - Path=/customers/**
+        - id: order-service
+          uri: lb://order-service
+          predicates:
+            - Path=/orders/**
+        - id: inventory-service
+          uri: lb://inventory-service
+          predicates:
+            - Path=/inventory/**
+        # Routes utilisees par le front (page "Vue d'ensemble") pour interroger l'infrastructure
+        - id: discovery-status
+          uri: http://localhost:8761
+          predicates:
+            - Path=/infra/discovery/actuator/health,/infra/discovery/eureka/apps
+          filters:
+            - StripPrefix=2
+        - id: config-status
+          uri: http://localhost:8888
+          predicates:
+            - Path=/infra/config/actuator/health
+          filters:
+            - StripPrefix=2

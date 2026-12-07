@@ -1,0 +1,29 @@
+# Configuration partagee par tous les clients
+server:
+  shutdown: graceful          # termine les requetes en cours avant de s'arreter
+  error:
+    include-message: always   # le front affiche le message d'erreur (ex. "Client inconnu")
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka
+    # Reglages de developpement : decouverte plus rapide au demarrage
+    registry-fetch-interval-seconds: 5
+  instance:
+    # Tout tourne sur la meme machine : on s'enregistre sous "localhost" plutot que sous le nom
+    # du PC, qui peut contenir des caracteres interdits dans une URL (ex. "_" dans PC_de_MLK).
+    hostname: localhost
+    lease-renewal-interval-in-seconds: 5
+
+# Arret propre : POST /actuator/shutdown (developpement uniquement, a securiser en production)
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,shutdown
+  endpoint:
+    shutdown:
+      enabled: true

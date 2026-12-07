@@ -1,0 +1,22 @@
+# Maven
+target/
+
+# Journaux produits par start.bat / start.sh
+logs/
+*.log
+
+# Eclipse
+.classpath
+.project
+.settings/
+.factorypath
+bin/
+
+# IntelliJ / VS Code
+.idea/
+*.iml
+.vscode/
+
+# Systeme
+.DS_Store
+Thumbs.db

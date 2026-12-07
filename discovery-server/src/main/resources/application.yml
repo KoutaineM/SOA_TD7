@@ -1,0 +1,25 @@
+server:
+  port: 8761
+  shutdown: graceful
+spring:
+  application:
+    name: discovery-server
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+eureka:
+  client:
+    register-with-eureka: false
+    fetch-registry: false
+  server:
+    # Reglage de developpement : le registre est propage plus vite aux clients
+    response-cache-update-interval-ms: 5000
+
+# Arret propre : POST /actuator/shutdown (developpement uniquement, a securiser en production)
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,shutdown
+  endpoint:
+    shutdown:
+      enabled: true

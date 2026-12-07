@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E-commerce microservices</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --ink: #1c2330; --muted: #667085; --line: #dfe3ea;
+    --accent: #2f5fd0; --accent-ink: #ffffff; --ok: #1a8a4a; --warn: #b26a00; --err: #c0392b;
+    --customer: #7a4cc2; --order: #2f5fd0; --inventory: #0e8a7d; --infra: #5b6577;
+    --mono: ui-monospace, Consolas, "Cascadia Mono", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --panel: #1d222b; --ink: #e7eaf0; --muted: #98a2b3; --line: #313846;
+      --accent: #6d95f5; --accent-ink: #10131a; --ok: #4cc27e; --warn: #e2a13c; --err: #f0796b;
+      --customer: #b08cf0; --order: #6d95f5; --inventory: #45c4b5; --infra: #a0a9b8; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--line);
+    display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  header span { color: var(--muted); }
+  nav { display: flex; gap: 4px; padding: 0 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  nav button { border: 0; background: none; color: var(--muted); padding: 10px 14px; font: inherit; cursor: pointer;
+    border-bottom: 2px solid transparent; }
+  nav button.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding: 20px 24px; align-items: start; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+  section.tab { display: none; }
+  section.tab.on { display: block; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 4px; }
+  .card p.hint { margin: 0 0 12px; color: var(--muted); }
+  button.btn { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--ink); cursor: pointer; }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button.btn.small { padding: 2px 8px; font-size: 12px; }
+  button.btn.danger { color: var(--err); }
+  button:disabled { opacity: .5; cursor: default; }
+  form.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin-bottom: 12px; }
+  label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+  input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--bg); color: var(--ink); min-width: 0; }
+  input[type=number] { width: 90px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.actions { white-space: nowrap; text-align: right; }
+  .empty { color: var(--muted); padding: 10px 8px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid currentColor; }
+  .RESERVED { color: var(--ok); } .PENDING_RESTOCK { color: var(--warn); } .CANCELLED { color: var(--err); } .CREATED { color: var(--muted); }
+  .msg { margin: 0 0 12px; min-height: 1.5em; }
+  .msg.ok { color: var(--ok); } .msg.err { color: var(--err); }
+
+  /* Schema d'architecture */
+  .arch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .node { border: 1px solid var(--line); border-left: 4px solid var(--infra); border-radius: 6px; padding: 10px 12px; background: var(--bg); }
+  .node.wide { grid-column: 1 / -1; }
+  .node.customer { border-left-color: var(--customer); } .node.order { border-left-color: var(--order); }
+  .node.inventory { border-left-color: var(--inventory); }
+  .node b { display: flex; align-items: center; gap: 6px; }
+  .node small { color: var(--muted); display: block; }
+  .node .db { font-family: var(--mono); font-size: 12px; margin-top: 4px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); flex: none; }
+  .dot.up { background: var(--ok); } .dot.down { background: var(--err); }
+  .arrow { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 12px; }
+  ol.steps { margin: 0; padding-left: 20px; }
+  ol.steps li { margin-bottom: 6px; color: var(--muted); }
+  ol.steps li.done { color: var(--ink); } ol.steps li.fail { color: var(--err); }
+  ol.steps li span.res { display: block; font-family: var(--mono); font-size: 12px; }
+
+  /* Journal */
+  aside { position: sticky; top: 12px; }
+  #log { max-height: 70vh; overflow: auto; font-family: var(--mono); font-size: 12px; }
+  .entry { border-bottom: 1px solid var(--line); padding: 6px 0; }
+  .entry .top { display: flex; gap: 6px; align-items: baseline; }
+  .entry .path { overflow-wrap: anywhere; flex: 1; }
+  .entry .svc { font-weight: 600; }
+  .entry .chain { color: var(--muted); }
+  .s2 { color: var(--ok); } .s4, .s5, .s0 { color: var(--err); }
+  .svc-customer { color: var(--customer); } .svc-order { color: var(--order); }
+  .svc-inventory { color: var(--inventory); } .svc-infra { color: var(--infra); }
+</style>
+</head>
+<body>
+<header>
+  <h1>E-commerce microservices</h1>
+  <span>Toutes les requêtes de cette page passent par l'API Gateway (port 8080)</span>
+</header>
+<nav id="nav">
+  <button data-tab="overview" class="on">Vue d'ensemble</button>
+  <button data-tab="customers">Clients</button>
+  <button data-tab="stock">Stock</button>
+  <button data-tab="orders">Commandes</button>
+</nav>
+
+<div class="layout">
+<main>
+  <!-- ===================== VUE D'ENSEMBLE ===================== -->
+  <section class="tab on" id="tab-overview">
+    <div class="card">
+      <h2>Architecture</h2>
+      <p class="hint">Six applications Spring Boot. Chaque service métier possède sa propre base de données.</p>
+      <div class="arch">
+        <div class="node wide"><b><i class="dot" data-svc="gateway"></i>api-gateway · 8080</b>
+          <small>Point d'entrée unique. Sert cette page et route /customers, /orders, /inventory vers les services trouvés dans Eureka.</small></div>
+        <div class="arrow">▼ routage lb:// (load balancer + découverte)</div>
+        <div class="node customer"><b><i class="dot" data-svc="customer"></i>customer-service · 8081</b>
+          <small>Enregistrement, mise à jour et suppression des clients.</small><div class="db">BDD customerdb</div></div>
+        <div class="node order"><b><i class="dot" data-svc="order"></i>order-service · 8082</b>
+          <small>Commandes. Vérifie le client, puis demande la réservation du stock.</small><div class="db">BDD orderdb</div></div>
+        <div class="node inventory"><b><i class="dot" data-svc="inventory"></i>inventory-service · 8083</b>
+          <small>Articles, vérification et réservation du stock, commandes en attente.</small><div class="db">BDD inventorydb</div></div>
+        <div class="arrow">order-service ⇄ customer-service et inventory-service (appels OpenFeign)</div>
+        <div class="node"><b><i class="dot" data-svc="discovery"></i>discovery-server · 8761</b>
+          <small>Eureka : annuaire où chaque service s'enregistre.</small></div>
+        <div class="node"><b><i class="dot" data-svc="config"></i>config-server · 8888</b>
+          <small>Configuration centralisée (ports, bases, routes).</small></div>
+        <div class="node"><b>Liens directs</b>
+          <small><a href="http://localhost:8761" target="_blank" rel="noopener">Console Eureka</a></small></div>
+      </div>
+      <p style="margin:12px 0 0"><button class="btn primary" id="btn-health">Tester les services</button>
+        <span id="health-msg" class="hint" style="margin-left:8px;color:var(--muted)"></span></p>
+    </div>
+
+    <div class="card">
+      <h2>Services enregistrés dans Eureka</h2>
+      <p class="hint">Ce que la gateway et les clients Feign utilisent pour trouver les services.</p>
+      <table><thead><tr><th>Service</th><th>Instance</th><th>État</th></tr></thead><tbody id="eureka-body"></tbody></table>
+    </div>
+
+    <div class="card">
+      <h2>Scénario guidé</h2>
+      <p class="hint">Montre une commande mise en attente faute de stock, puis débloquée automatiquement par un réapprovisionnement.</p>
+      <ol class="steps" id="steps">
+        <li>Créer un client (customer-service)</li>
+        <li>Créer un article avec un stock de 2 (inventory-service)</li>
+        <li>Commander 5 unités : le stock est insuffisant, la commande passe en PENDING_RESTOCK</li>
+        <li>Consulter les commandes en attente d'approvisionnement côté inventaire</li>
+        <li>Passer le stock à 10 : inventory-service traite l'attente et prévient order-service</li>
+        <li>Relire la commande : elle est RESERVED et le stock restant est 5</li>
+      </ol>
+      <p style="margin:12px 0 0"><button class="btn primary" id="btn-scenario">Lancer le scénario</button></p>
+    </div>
+  </section>
+
+  <!-- ===================== CLIENTS ===================== -->
+  <section class="tab" id="tab-customers">
+    <div class="card">
+      <h2>Clients</h2>
+      <p class="hint">Géré par customer-service (base customerdb).</p>
+      <form class="row" id="customer-form">
+        <input type="hidden" name="id">
+        <label>Nom<input name="name" required></label>
+        <label>Email<input name="email" type="email" required></label>
+        <label>Adresse<input name="address"></label>
+        <button class="btn primary" type="submit">Enregistrer</button>
+        <button class="btn" type="reset">Annuler</button>
+      </form>
+      <p class="msg" id="customer-msg"></p>
+      <table><thead><tr><th class="num">Id</th><th>Nom</th><th>Email</th><th>Adresse</th><th></th></tr></thead>
+        <tbody id="customer-body"></tbody></table>
+    </div>
+  </section>
+
+  <!-- ===================== STOCK ===================== -->
+  <section class="tab" id="tab-stock">
+    <div class="card">
+      <h2>Articles</h2>
+      <p class="hint">Géré par inventory-service (base inventorydb). Augmenter un stock relance le traitement des commandes en attente.</p>
+      <form class="row" id="article-form">
+        <input type="hidden" name="id">
+        <label>Nom<input name="name" required></label>
+        <label>Prix<input name="price" type="number" min="0" step="0.01" required></label>
+        <label>Quantité<input name="quantity" type="number" min="0" step="1" required></label>
+        <button class="btn primary" type="submit">Enregistrer</button>
+        <button class="btn" type="reset">Annuler</button>
+      </form>
+      <p class="msg" id="article-msg"></p>
+      <table><thead><tr><th class="num">Id</th><th>Nom</th><th class="num">Prix</th><th class="num">Stock</th><th></th></tr></thead>
+        <tbody id="article-body"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Vérifier le stock</h2>
+      <p class="hint">La même vérification est exposée par les deux services : directement par l'inventaire, ou par order-service qui interroge l'inventaire.</p>
+      <form class="row" id="check-form">
+        <label>Article<select name="articleId" class="article-select" required></select></label>
+        <label>Quantité voulue<input name="quantity" type="number" min="1" value="1" required></label>
+        <button class="btn" type="submit" value="inventory">Via inventory-service</button>
+        <button class="btn" type="submit" value="order">Via order-service</button>
+      </form>
+      <p class="msg" id="check-msg"></p>
+    </div>
+    <div class="card">
+      <h2>Commandes en attente d'approvisionnement</h2>
+      <p class="hint">Enregistrées par inventory-service quand une réservation échoue faute de stock.</p>
+      <table><thead><tr><th class="num">Id</th><th class="num">Commande</th><th>Lignes demandées</th></tr></thead>
+        <tbody id="backorder-body"></tbody></table>
+      <p style="margin:12px 0 0"><button class="btn" id="btn-process">Retraiter les attentes</button>
+        <span class="msg" id="process-msg"></span></p>
+    </div>
+  </section>
+
+  <!-- ===================== COMMANDES ===================== -->
+  <section class="tab" id="tab-orders">
+    <div class="card">
+      <h2>Passer une commande</h2>
+      <p class="hint">order-service vérifie le client auprès de customer-service, puis demande la réservation à inventory-service.</p>
+      <form id="order-form">
+        <div class="row" style="display:flex;gap:8px;margin-bottom:8px">
+          <label>Client<select name="customerId" id="order-customer" required></select></label>
+        </div>
+        <div id="order-lines"></div>
+        <p style="margin:8px 0 12px">
+          <button class="btn" type="button" id="btn-add-line">Ajouter une ligne</button>
+          <button class="btn primary" type="submit">Commander</button>
+        </p>
+      </form>
+      <p class="msg" id="order-msg"></p>
+    </div>
+    <div class="card">
+      <h2>Commandes</h2>
+      <p class="hint">Géré par order-service (base orderdb).
+        <label style="display:inline-flex;gap:4px;align-items:center;margin-left:8px">
+          <input type="checkbox" id="only-pending"> en attente d'approvisionnement uniquement</label></p>
+      <table><thead><tr><th class="num">Id</th><th>Client</th><th>Lignes</th><th>Statut</th><th>Créée le</th><th></th></tr></thead>
+        <tbody id="order-body"></tbody></table>
+    </div>
+  </section>
+</main>
+
+<aside>
+  <div class="card">
+    <h2>Journal des appels</h2>
+    <p class="hint">Chaque requête HTTP envoyée par cette page, avec le service qui la traite.</p>
+    <p style="margin:0 0 8px"><button class="btn small" id="btn-clear">Vider</button></p>
+    <div id="log"><div class="empty">Aucun appel pour l'instant.</div></div>
+  </div>
+</aside>
+</div>
+
+<script>
+'use strict';
+const $ = (sel, root = document) => root.querySelector(sel);
+
+/** Cree un element ; le texte passe toujours par textContent (pas d'injection HTML). */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') node.className = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const c of children) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+}
+
+// ---------------------------------------------------------------- Journal
+function serviceOf(path) {
+  if (path.startsWith('/customers')) return ['customer-service', 'customer'];
+  if (path.startsWith('/orders')) return ['order-service', 'order'];
+  if (path.startsWith('/inventory')) return ['inventory-service', 'inventory'];
+  if (path.startsWith('/infra/discovery')) return ['discovery-server', 'infra'];
+  if (path.startsWith('/infra/config')) return ['config-server', 'infra'];
+  return ['api-gateway', 'infra'];
+}
+
+/** Appels entre services declenches en coulisse par certaines requetes. */
+function chainOf(method, path) {
+  if (method === 'POST' && path === '/orders')
+    return 'order-service → customer-service (le client existe ?) → inventory-service (réservation)';
+  if (path.startsWith('/orders/stock-check')) return 'order-service → inventory-service (vérification du stock)';
+  if ((method === 'POST' || method === 'PUT') && path.startsWith('/inventory/articles'))
+    return 'inventory-service → order-service si une commande en attente est débloquée';
+  if (path === '/inventory/backorders/process')
+    return 'inventory-service → order-service pour chaque commande débloquée';
+  return null;
+}
+
+function logCall(method, path, status, ms) {
+  const log = $('#log');
+  if (log.firstElementChild && log.firstElementChild.classList.contains('empty')) log.replaceChildren();
+  const [svc, cls] = serviceOf(path);
+  const entry = el('div', { class: 'entry' },
+    el('div', { class: 'top' },
+      el('b', {}, method), el('span', { class: 'path' }, path),
+      el('span', { class: 's' + String(status)[0] }, status || 'ERR'), el('span', {}, ms + ' ms')),
+    el('div', {}, 'gateway → ', el('span', { class: 'svc svc-' + cls }, svc)));
+  const chain = chainOf(method, path);
+  if (chain) entry.append(el('div', { class: 'chain' }, chain));
+  log.prepend(entry);
+}
+
+/** Appel HTTP via la gateway. Renvoie { ok, status, data }. */
+async function api(method, path, body) {
+  const t0 = performance.now();
+  const init = { method, headers: { Accept: 'application/json' } };
+  if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
+  let status = 0, data = null;
+  try {
+    const res = await fetch(path, init);
+    status = res.status;
+    const text = await res.text();
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  } catch (e) {
+    data = { message: 'Gateway injoignable' };
+  }
+  logCall(method, path, status, Math.round(performance.now() - t0));
+  return { ok: status >= 200 && status < 300, status, data };
+}
+
+function errorText(r) {
+  if (r.status === 503) return 'Service indisponible (pas encore enregistré dans Eureka ? réessayez dans quelques secondes)';
+  const m = r.data && (r.data.message || r.data.error);
+  return (m || 'Erreur') + (r.status ? ' (HTTP ' + r.status + ')' : '');
+}
+
+function say(id, text, ok) {
+  const p = $(id);
+  p.textContent = text;
+  p.className = 'msg ' + (ok ? 'ok' : 'err');
+}
+
+function fillRows(tbody, rows, cols, emptyText) {
+  tbody.replaceChildren(...rows);
+  if (!rows.length) tbody.append(el('tr', {}, el('td', { class: 'empty', colspan: cols }, emptyText)));
+}
+
+// ---------------------------------------------------------------- Etat
+let customers = [], articles = [];
+const customerName = id => (customers.find(c => c.id === id) || {}).name || 'client supprimé';
+const articleName = id => (articles.find(a => a.id === id) || {}).name || 'article supprimé';
+const linesText = lines => (lines || []).map(l => l.quantity + ' × ' + articleName(l.articleId) + ' (n°' + l.articleId + ')').join(', ');
+
+// ---------------------------------------------------------------- Clients
+async function loadCustomers() {
+  const r = await api('GET', '/customers');
+  if (!r.ok) { say('#customer-msg', errorText(r), false); return; }
+  customers = r.data;
+  fillRows($('#customer-body'), customers.map(c => el('tr', {},
+    el('td', { class: 'num' }, c.id), el('td', {}, c.name), el('td', {}, c.email), el('td', {}, c.address || ''),
+    el('td', { class: 'actions' },
+      el('button', { class: 'btn small', onclick: () => editCustomer(c) }, 'Modifier'), ' ',
+      el('button', { class: 'btn small danger', onclick: () => deleteCustomer(c) }, 'Supprimer')))),
+    5, 'Aucun client.');
+  $('#order-customer').replaceChildren(...customers.map(c => el('option', { value: c.id }, c.name + ' (n°' + c.id + ')')));
+}
+
+function editCustomer(c) {
+  const f = $('#customer-form');
+  f.elements.id.value = c.id; f.elements.name.value = c.name; f.email.value = c.email; f.address.value = c.address || '';
+  say('#customer-msg', 'Modification du client n°' + c.id, true);
+}
+
+async function deleteCustomer(c) {
+  if (!confirm('Supprimer le client ' + c.name + ' ?')) return;
+  const r = await api('DELETE', '/customers/' + c.id);
+  say('#customer-msg', r.ok ? 'Client supprimé.' : errorText(r), r.ok);
+  loadCustomers();
+}
+
+$('#customer-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, id = f.elements.id.value;
+  const body = { name: f.elements.name.value, email: f.email.value, address: f.address.value };
+  const r = id ? await api('PUT', '/customers/' + id, body) : await api('POST', '/customers', body);
+  say('#customer-msg', r.ok ? (id ? 'Client mis à jour.' : 'Client n°' + r.data.id + ' créé.') : errorText(r), r.ok);
+  if (r.ok) { f.reset(); f.elements.id.value = ''; }
+  loadCustomers();
+});
+$('#customer-form').addEventListener('reset', e => { e.target.elements.id.value = ''; say('#customer-msg', '', true); });
+
+// ---------------------------------------------------------------- Stock
+async function loadArticles() {
+  const r = await api('GET', '/inventory/articles');
+  if (!r.ok) { say('#article-msg', errorText(r), false); return; }
+  articles = r.data;
+  fillRows($('#article-body'), articles.map(a => el('tr', {},
+    el('td', { class: 'num' }, a.id), el('td', {}, a.name),
+    el('td', { class: 'num' }, a.price.toFixed(2) + ' €'), el('td', { class: 'num' }, a.quantity),
+    el('td', { class: 'actions' },
+      el('button', { class: 'btn small', onclick: () => editArticle(a) }, 'Modifier'), ' ',
+      el('button', { class: 'btn small danger', onclick: () => deleteArticle(a) }, 'Supprimer')))),
+    5, 'Aucun article.');
+  for (const sel of document.querySelectorAll('.article-select')) {
+    const keep = sel.value;
+    sel.replaceChildren(...articles.map(a => el('option', { value: a.id }, a.name + ' (stock ' + a.quantity + ')')));
+    if (articles.some(a => String(a.id) === keep)) sel.value = keep;
+  }
+}
+
+function editArticle(a) {
+  const f = $('#article-form');
+  f.elements.id.value = a.id; f.elements.name.value = a.name; f.price.value = a.price; f.quantity.value = a.quantity;
+  say('#article-msg', "Modification de l'article n°" + a.id, true);
+}
+
+async function deleteArticle(a) {
+  if (!confirm("Supprimer l'article " + a.name + ' ?')) return;
+  const r = await api('DELETE', '/inventory/articles/' + a.id);
+  say('#article-msg', r.ok ? 'Article supprimé.' : errorText(r), r.ok);
+  loadArticles();
+}
+
+$('#article-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, id = f.elements.id.value;
+  const body = { name: f.elements.name.value, price: Number(f.price.value), quantity: Number(f.quantity.value) };
+  const r = id ? await api('PUT', '/inventory/articles/' + id, body) : await api('POST', '/inventory/articles', body);
+  say('#article-msg', r.ok ? (id ? 'Article mis à jour.' : 'Article n°' + r.data.id + ' créé.') : errorText(r), r.ok);
+  if (r.ok) { f.reset(); f.elements.id.value = ''; }
+  await loadArticles();
+  loadBackOrders();
+});
+$('#article-form').addEventListener('reset', e => { e.target.elements.id.value = ''; say('#article-msg', '', true); });
+
+$('#check-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, id = f.articleId.value, q = f.quantity.value;
+  if (!id) { say('#check-msg', "Créez d'abord un article.", false); return; }
+  const viaOrder = e.submitter && e.submitter.value === 'order';
+  const r = viaOrder ? await api('GET', '/orders/stock-check?articleId=' + id + '&quantity=' + q)
+                     : await api('GET', '/inventory/articles/' + id + '/check?quantity=' + q);
+  if (!r.ok) { say('#check-msg', errorText(r), false); return; }
+  say('#check-msg', (r.data.inStock ? 'En stock' : 'Stock insuffisant') + ' : ' + r.data.requested +
+    ' demandé(s), ' + r.data.available + ' disponible(s).', r.data.inStock);
+});
+
+async function loadBackOrders() {
+  const r = await api('GET', '/inventory/backorders');
+  if (!r.ok) return;
+  fillRows($('#backorder-body'), r.data.map(b => el('tr', {},
+    el('td', { class: 'num' }, b.id), el('td', { class: 'num' }, b.orderId), el('td', {}, linesText(b.lines)))),
+    3, 'Aucune commande en attente.');
+}
+
+$('#btn-process').addEventListener('click', async () => {
+  const r = await api('POST', '/inventory/backorders/process');
+  say('#process-msg', r.ok ? r.data.fulfilled + ' commande(s) débloquée(s).' : errorText(r), r.ok);
+  await loadArticles();
+  loadBackOrders();
+});
+
+// ---------------------------------------------------------------- Commandes
+function addOrderLine() {
+  const row = el('div', { class: 'row line', style: 'display:flex;gap:8px;align-items:end;margin-bottom:8px' },
+    el('label', {}, 'Article', el('select', { class: 'article-select', required: '' },
+      ...articles.map(a => el('option', { value: a.id }, a.name + ' (stock ' + a.quantity + ')')))),
+    el('label', {}, 'Quantité', el('input', { type: 'number', min: '1', value: '1', required: '' })),
+    el('button', { class: 'btn small', type: 'button',
+      onclick: () => { if ($('#order-lines').children.length > 1) row.remove(); } }, 'Retirer'));
+  $('#order-lines').append(row);
+}
+$('#btn-add-line').addEventListener('click', addOrderLine);
+
+$('#order-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const customerId = Number($('#order-customer').value);
+  if (!customerId) { say('#order-msg', "Créez d'abord un client.", false); return; }
+  const lines = [...$('#order-lines').children].map(row => ({
+    articleId: Number($('select', row).value), quantity: Number($('input', row).value) }));
+  if (lines.some(l => !l.articleId)) { say('#order-msg', "Créez d'abord un article.", false); return; }
+  const r = await api('POST', '/orders', { customerId, lines });
+  if (r.ok) {
+    say('#order-msg', 'Commande n°' + r.data.id + ' : ' + (r.data.status === 'RESERVED'
+      ? 'stock réservé.' : "stock insuffisant, mise en attente d'approvisionnement."), r.data.status === 'RESERVED');
+  } else say('#order-msg', errorText(r), false);
+  await loadArticles();
+  loadOrders();
+});
+
+async function loadOrders() {
+  const r = await api('GET', $('#only-pending').checked ? '/orders/pending' : '/orders');
+  if (!r.ok) { say('#order-msg', errorText(r), false); return; }
+  fillRows($('#order-body'), r.data.map(o => el('tr', {},
+    el('td', { class: 'num' }, o.id),
+    el('td', {}, customerName(o.customerId) + ' (n°' + o.customerId + ')'),
+    el('td', {}, linesText(o.lines)),
+    el('td', {}, el('span', { class: 'badge ' + o.status }, o.status)),
+    el('td', {}, o.createdAt ? new Date(o.createdAt).toLocaleString('fr-FR') : ''),
+    el('td', { class: 'actions' },
+      el('button', { class: 'btn small', onclick: () => setStatus(o, 'CANCELLED') }, 'Annuler'), ' ',
+      el('button', { class: 'btn small danger', onclick: () => deleteOrder(o) }, 'Supprimer')))),
+    6, 'Aucune commande.');
+}
+$('#only-pending').addEventListener('change', loadOrders);
+
+async function setStatus(o, status) {
+  const r = await api('PUT', '/orders/' + o.id + '/status?status=' + status);
+  say('#order-msg', r.ok ? 'Commande n°' + o.id + ' : ' + status + '.' : errorText(r), r.ok);
+  loadOrders();
+}
+
+async function deleteOrder(o) {
+  if (!confirm('Supprimer la commande n°' + o.id + ' ?')) return;
+  const r = await api('DELETE', '/orders/' + o.id);
+  say('#order-msg', r.ok ? 'Commande supprimée.' : errorText(r), r.ok);
+  loadOrders();
+}
+
+// ---------------------------------------------------------------- Vue d'ensemble
+const HEALTH = {
+  gateway: '/actuator/health', config: '/infra/config/actuator/health', discovery: '/infra/discovery/actuator/health',
+  customer: '/customers', inventory: '/inventory/articles', order: '/orders'
+};
+
+async function checkHealth() {
+  $('#btn-health').disabled = true;
+  let up = 0;
+  await Promise.all(Object.entries(HEALTH).map(async ([svc, path]) => {
+    const r = await api('GET', path);
+    if (r.ok) up++;
+    $('.dot[data-svc="' + svc + '"]').className = 'dot ' + (r.ok ? 'up' : 'down');
+  }));
+  $('#health-msg').textContent = up + ' / 6 répondent' +
+    (up < 6 ? '. Juste après le démarrage, attendez quelques secondes et réessayez.' : '.');
+  $('#btn-health').disabled = false;
+  loadEureka();
+}
+$('#btn-health').addEventListener('click', checkHealth);
+
+async function loadEureka() {
+  const r = await api('GET', '/infra/discovery/eureka/apps');
+  const apps = r.ok && r.data && r.data.applications ? [].concat(r.data.applications.application || []) : [];
+  const rows = [];
+  for (const app of apps) for (const inst of [].concat(app.instance || []))
+    rows.push(el('tr', {}, el('td', {}, app.name.toLowerCase()),
+      el('td', {}, inst.hostName + ':' + (inst.port ? inst.port.$ : '?')),
+      el('td', {}, el('span', { class: 'badge ' + (inst.status === 'UP' ? 'RESERVED' : 'CANCELLED') }, inst.status))));
+  fillRows($('#eureka-body'), rows, 3, r.ok ? 'Aucun service enregistré pour le moment.' : 'Eureka ne répond pas.');
+}
+
+$('#btn-scenario').addEventListener('click', async () => {
+  const btn = $('#btn-scenario'), items = [...$('#steps').children];
+  btn.disabled = true;
+  for (const li of items) { li.className = ''; const s = $('.res', li); if (s) s.remove(); }
+  const step = (i, r, text) => {
+    items[i].className = r.ok ? 'done' : 'fail';
+    items[i].append(el('span', { class: 'res' }, r.ok ? '→ ' + text : '✗ ' + errorText(r)));
+    if (!r.ok) throw new Error('step');
+  };
+  try {
+    const tag = new Date().toLocaleTimeString('fr-FR');
+    const c = await api('POST', '/customers', { name: 'Alice ' + tag, email: 'alice@insa.fr', address: 'Toulouse' });
+    step(0, c, 'client n°' + (c.data && c.data.id));
+    const a = await api('POST', '/inventory/articles', { name: 'Clavier ' + tag, price: 29.9, quantity: 2 });
+    step(1, a, 'article n°' + (a.data && a.data.id) + ', stock 2');
+    const o = await api('POST', '/orders', { customerId: c.data.id, lines: [{ articleId: a.data.id, quantity: 5 }] });
+    step(2, o, 'commande n°' + (o.data && o.data.id) + ', statut ' + (o.data && o.data.status));
+    const b = await api('GET', '/inventory/backorders');
+    step(3, b, (b.data || []).length + ' commande(s) en attente côté inventaire');
+    const u = await api('PUT', '/inventory/articles/' + a.data.id, { name: a.data.name, price: 29.9, quantity: 10 });
+    step(4, u, 'stock passé à 10');
+    const o2 = await api('GET', '/orders/' + o.data.id);
+    const a2 = await api('GET', '/inventory/articles/' + a.data.id);
+    step(5, o2, 'statut ' + (o2.data && o2.data.status) + ', stock restant ' + (a2.data ? a2.data.quantity : '?'));
+  } catch (e) { /* l'etape en echec est deja affichee */ }
+  btn.disabled = false;
+});
+
+// ---------------------------------------------------------------- Navigation
+async function show(tab) {
+  for (const b of $('#nav').children) b.classList.toggle('on', b.dataset.tab === tab);
+  for (const s of document.querySelectorAll('section.tab')) s.classList.toggle('on', s.id === 'tab-' + tab);
+  if (tab === 'overview') { loadEureka(); return; }
+  await Promise.all([loadCustomers(), loadArticles()]);
+  if (tab === 'stock') loadBackOrders();
+  if (tab === 'orders') { if (!$('#order-lines').children.length) addOrderLine(); loadOrders(); }
+}
+$('#nav').addEventListener('click', e => { if (e.target.dataset.tab) show(e.target.dataset.tab); });
+$('#btn-clear').addEventListener('click', () =>
+  $('#log').replaceChildren(el('div', { class: 'empty' }, "Aucun appel pour l'instant.")));
+
+checkHealth();
+</script>
+</body>
+</html>
