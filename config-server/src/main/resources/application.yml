@@ -4,15 +4,13 @@ server:
 spring:
   application:
     name: config-server
-  profiles:
-    active: native
-  lifecycle:
-    timeout-per-shutdown-phase: 20s
   cloud:
     config:
       server:
-        native:
-          search-locations: classpath:/config
+        git:
+          uri: https://github.com/KoutaineM/SOA_TD7/ecommerce_config/config
+          default-label: main        # la branche à lire
+          clone-on-start: true       # échoue au démarrage si le dépôt est inaccessible
 
 # Arret propre : POST /actuator/shutdown (developpement uniquement, a securiser en production)
 management:
